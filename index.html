@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Vax &amp; Screenings Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    :root { color-scheme:light; --ink:#352047; --muted:#776b82; --line:#e3d9ed; --blue:#45245f; --teal:#7952a1; --pale:#ede5f5; --pale-teal:#f4eff8; --soft:#faf8fc; --amber:#80551a; --amber-soft:#fff9ed; --green:#21634b; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:24px 20px 40px; background:#fff; color:var(--ink); font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; }
+    main { max-width:1240px; margin:0 auto; }
+    .dashboard { overflow:hidden; background:#fff; border:1px solid var(--line); border-radius:18px; box-shadow:0 8px 28px rgba(18,63,85,.07); }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:17px 26px; border-bottom:1px solid var(--line); background:#fff; }
+    .brand { display:flex; align-items:center; gap:13px; min-width:0; }
+    .brand-logo { width:54px; height:54px; flex:0 0 54px; }
+    .brand-name { margin:0; color:var(--blue); font-size:1.35rem; line-height:1.2; font-weight:750; }
+    .sign-out { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:8px 18px; border:0; border-radius:9px; background:var(--blue); color:#fff; font:600 .92rem system-ui,-apple-system,Segoe UI,sans-serif; text-decoration:none; cursor:pointer; }
+    .sign-out:hover { background:#654080; }
+    .dashboard-footer { display:flex; justify-content:flex-start; padding:0 26px 22px; }
+    .patient { margin:22px 26px 18px; padding:16px 18px; border-radius:16px; background:var(--pale); text-align:left; }
+    .patient-label { margin:0 0 7px; color:#705583; font-size:.78rem; font-weight:700; letter-spacing:.035em; }
+    .patient-name { margin:0 0 4px; color:var(--blue); font-size:1.75rem; line-height:1.25; font-weight:650; }
+    .patient-meta { display:flex; flex-wrap:wrap; gap:4px 9px; color:#756783; font-size:1rem; }
+    .action { margin:0 26px 20px; padding:15px 18px; border:1px solid #e4d9ed; border-radius:12px; background:var(--pale-teal); }
+    .action h2 { margin:0 0 7px; color:var(--blue); font-size:1.05rem; }
+    .action ul { margin:0; padding-left:21px; }
+    .action li + li { margin-top:5px; }
+    .action .clear { color:var(--green); }
+    .history { padding:0 26px 20px; }
+    .history-head { margin:0 0 11px; }
+    h2 { font-size:1.05rem; margin:0; }
+    .history-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    button { font:inherit; cursor:pointer; }
+    .history-group { min-width:0; border:1px solid var(--line); border-radius:11px; overflow:hidden; background:#fff; }
+    .history-group.vitals-group { grid-column:1 / -1; }
+    .history-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:52px; padding:13px 15px; border:0; background:#fff; color:var(--blue); text-align:left; font-weight:700; }
+    .history-toggle:hover { background:var(--soft); }
+    .history-toggle:focus-visible { outline:3px solid #b99bd6; outline-offset:-3px; }
+    .toggle-label { display:flex; align-items:center; gap:10px; }
+    .section-icon { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; flex:0 0 30px; border-radius:9px; background:var(--pale); color:var(--teal); font-size:1rem; }
+    .history-count { margin-left:7px; color:var(--muted); font-size:.85rem; font-weight:450; }
+    .chevron { color:#806b91; font-size:1.2rem; line-height:1; }
+    .history-list { list-style:none; padding:0 15px; margin:0; border-top:1px solid #eee8f3; }
+    .history-list[hidden] { display:none; }
+    .history-item { display:flex; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #eee8f3; }
+    .history-item:last-child { border-bottom:0; }
+    .record-title { color:var(--ink); font-weight:650; }
+    .record-detail,.muted { color:var(--muted); font-size:.9rem; }
+    .record-date { color:var(--muted); white-space:nowrap; font-size:.88rem; }
+    .tag { display:inline-block; margin-left:7px; padding:1px 7px; border-radius:999px; background:#f1ebf6; color:#756783; font-size:.72rem; }
+    .empty { color:#85798e; padding:13px 0; }
+    .vitals-content { padding:0 15px 14px; border-top:1px solid #eee8f3; }
+    .vitals-content .history-list { padding:0; border-top:0; }
+    .observation-groups { display:grid; gap:9px; margin-top:12px; }
+    .observation-group { border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+    .observation-group > summary { display:flex; justify-content:space-between; gap:12px; padding:10px 12px; background:#faf7fc; color:var(--blue); cursor:pointer; font-weight:650; }
+    .observation-group > summary:hover { background:var(--pale); }
+    .observation-count,.observation-date,.observation-history { color:var(--muted); font-size:.83rem; }
+    .observation-items { padding:0 12px; }
+    .observation-item { padding:10px 0; border-bottom:1px solid #eee8f3; }
+    .observation-item:last-child { border-bottom:0; }
+    .observation-main { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .observation-name,.observation-value { color:var(--ink); font-weight:600; }
+    .observation-history { margin-top:5px; }
+    .observation-history summary { cursor:pointer; }
+    .observation-history ul { margin:5px 0 0; padding-left:18px; }
+    .observation-note { margin:9px 0 0; color:var(--muted); font-size:.82rem; }
+    .supporting { padding:0 26px 20px; }
+    .supporting details { border:1px solid var(--line); border-radius:11px; padding:0 15px; }
+    .supporting summary { padding:14px 0; color:var(--blue); cursor:pointer; font-weight:700; }
+    .supporting h3 { color:var(--teal); font-size:.93rem; margin:12px 0 5px; }
+    .supporting ul { margin:0; padding-left:20px; }
+    .share { margin:0 26px 24px; padding:14px 16px; border:1px solid #e4d9ed; border-radius:11px; background:var(--pale); }
+    .share h2 { color:var(--blue); }
+    .share p { margin:5px 0; }
+    .primary { border:0; border-radius:8px; padding:9px 14px; background:var(--teal); color:#fff; }
+    textarea { width:100%; min-height:76px; margin-top:8px; font:inherit; }
+    #qr { display:none; margin-top:12px; }
+    .error { margin:14px 0; padding:10px 12px; border-radius:8px; background:#fef2f2; color:#991b1b; }
+    a { color:var(--teal); }
+    @media(max-width:700px) { body { padding:10px 8px 24px; } .topbar { padding:14px; } .brand-logo { width:44px; height:44px; flex-basis:44px; } .brand-name { font-size:1.12rem; } .patient { margin:14px 14px 15px; padding:14px; } .patient-name { font-size:1.45rem; } .action { margin:0 14px 15px; padding:13px 14px; } .history { padding:0 14px 16px; } .supporting { padding:0 14px 16px; } .share { margin:0 14px 16px; } .history-grid { grid-template-columns:1fr; } .history-group.vitals-group { grid-column:auto; } .history-item { flex-direction:column; gap:3px; } .record-date { white-space:normal; } }
+    .action { padding:0; overflow:hidden; }
+    .action-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:68px; padding:12px 16px; border:0; background:var(--pale-teal); color:var(--blue); text-align:left; }
+    .action-toggle:hover { background:#eee6f6; }
+    .action-title-text { font-weight:750; }
+    .action-toggle:focus-visible { outline:3px solid #b99bd6; outline-offset:-3px; }
+    .action-subtitle { display:block; margin-top:2px; color:var(--ink); font-size:.9rem; font-weight:400; }
+    .action-right { display:flex; align-items:center; gap:12px; }
+    .action-toggle[aria-expanded="false"] .history-count {
+      margin-left:0;
+      padding:5px 11px;
+      border-radius:999px;
+      background:#fff0e9;
+      color:#c74422;
+      font-size:.82rem;
+      font-weight:750;
+      white-space:nowrap;
+    }
+    .action-content { padding:10px 18px 15px; border-top:1px solid #e4d9ed; background:#fff; }
+    .action-content[hidden] { display:none; }
+    .action-kicker { margin:0 0 7px; color:var(--blue); font-size:.86rem; }
+    .action ul { margin:0; padding-left:21px; }
+    .action li + li { margin-top:5px; }
+    .action .clear { color:var(--green); }
+    .share { padding:0; overflow:hidden; background:#fff; }
+    .share-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; padding:13px 17px; border:0; background:#e9def3; color:var(--blue); text-align:left; cursor:pointer; }
+    .share-heading:hover { background:#dfd0ed; }
+    .share-heading:focus-visible { outline:3px solid #b99bd6; outline-offset:-3px; }
+    .share-heading-main { display:flex; align-items:center; gap:12px; min-width:0; }
+    .share-title-text { display:block; font-size:1.12rem; font-weight:750; }
+    .share-subtitle { display:block; margin-top:2px; color:var(--muted); font-size:.9rem; font-weight:400; }
+    .share-content[hidden] { display:none; }
+    .share-icon { display:inline-flex; align-items:center; justify-content:center; width:38px; height:38px; border-radius:10px; background:#d7c3e8; color:var(--teal); font-size:1.3rem; }
+    .share-heading h2 { color:var(--blue); font-size:1.12rem; }
+    .share-heading p { margin:2px 0 0; }
+    .share-content { padding:15px 18px 17px; }
+    .share-intro { display:flex; align-items:center; gap:10px; margin:0 0 12px !important; }
+    .share-shield { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; flex:0 0 28px; border-radius:50%; background:var(--pale); color:var(--teal); font-weight:800; }
+    .selection-heading { display:flex; justify-content:space-between; gap:12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+    .selection-heading strong { color:#352047; }
+    .share-options { display:grid; }
+    .share-option { display:grid; grid-template-columns:22px minmax(150px,auto) 1fr auto; align-items:center; gap:8px 10px; min-height:39px; padding:6px 2px; border-bottom:1px solid var(--line); cursor:pointer; }
+    .share-option strong { color:#352047; font-size:.92rem; }
+    .share-option input { width:18px; height:18px; margin:0; accent-color:var(--teal); cursor:pointer; }
+    .option-description { color:var(--muted); font-size:.86rem; }
+    .mandatory { cursor:default; }
+    .lock { display:inline-flex; align-items:center; justify-content:center; width:19px; font-size:.9rem; }
+    .always-included { color:var(--teal); font-size:.78rem; font-weight:650; white-space:nowrap; }
+    .share-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:13px; }
+    .selection-tools { display:flex; flex-wrap:wrap; gap:9px; }
+    .secondary { padding:8px 13px; border:1px solid var(--blue); border-radius:8px; background:#fff; color:var(--blue); font-weight:600; }
+    .secondary:hover { background:var(--pale); }
+    .primary { padding:10px 16px; background:var(--teal); font-weight:700; }
+    .primary:hover { background:#654080; }
+    .privacy-note { display:flex; gap:8px; align-items:center; margin:10px 0 0 !important; color:var(--muted); font-size:.83rem; font-style:italic; }
+    .privacy-note span { color:var(--teal); font-style:normal; font-weight:800; }
+    @media(max-width:700px) {
+      .dashboard-footer { padding:0 14px 18px; }
+      .action { margin:0 14px 15px; padding:0; }
+      .action-content { padding:10px 14px 13px; }
+      .share-actions { align-items:stretch; flex-direction:column; }
+      .share-actions .primary { width:100%; }
+      .share-option { grid-template-columns:22px minmax(0,1fr) auto; }
+      .share-option .option-description { grid-column:2 / -1; margin-top:-5px; }
+      .mandatory .option-description { grid-column:2 / -1; }
+      .always-included { grid-column:3; grid-row:1; }
+    }
+    @media(max-width:380px) { .brand-name { font-size:1rem; } .sign-out { padding:7px 11px; } .patient-meta { font-size:.9rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="signed-out">
+      <h1>My Vax &amp; Screenings Tracker</h1>
+      <p>Sign in as the patient to view immunizations and preventive screening history.</p>
+      <p><a href="./launch.html">Sign in</a> · <a href="./health.html">Health check</a></p>
+    </section>
+
+    <section id="record" class="dashboard" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-logo" viewBox="0 0 120 120" role="img" aria-label="Calendar with medical cross">
+            <rect x="9" y="18" width="102" height="94" rx="8" fill="#fff" stroke="#45245f" stroke-width="7"/>
+            <path d="M12 25 Q12 21 18 21 H102 Q108 21 108 27 V38 H12 Z" fill="#b99bd6" stroke="#45245f" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M27 8 V29 M49 8 V29 M71 8 V29 M93 8 V29" stroke="#45245f" stroke-width="7" stroke-linecap="round"/>
+            <path d="M53 50 H67 V64 H81 V78 H67 V92 H53 V78 H39 V64 H53 Z" fill="#b99bd6" stroke="#45245f" stroke-width="5" stroke-linejoin="round"/>
+          </svg>
+          <h1 class="brand-name">My Vax &amp; Screenings</h1>
+        </div>
+      </header>
+      <header class="patient">
+        <p class="patient-label">PATIENT RECORD</p>
+        <h2 class="patient-name" id="patient-name">Loading patient…</h2>
+        <div class="patient-meta">
+          <span id="patient-dob"></span><span>·</span><span id="patient-age"></span><span>·</span><span id="patient-sex"></span>
+        </div>
+      </header>
+      <section class="action" aria-labelledby="action-title">
+        <button class="action-toggle" id="action-toggle" type="button" aria-expanded="false" aria-controls="reminders-panel">
+          <span class="toggle-label"><span class="section-icon" aria-hidden="true">♟</span><span><span id="action-title" class="action-title-text">Action Needed</span><span class="action-subtitle">Review your available vaccine and screening reminders.</span></span></span>
+          <span class="action-right"><span class="history-count" id="reminder-count"></span><span class="chevron" aria-hidden="true">⌃</span></span>
+        </button>
+        <div id="reminders-panel" class="action-content" hidden>
+          <h3 class="action-kicker">ACTION NEEDED (Overdue / Upcoming)</h3>
+          <ul id="reminders"><li>Checking preventive care history…</li></ul>
+        </div>
+      </section>
+      <section class="history" aria-labelledby="history-title">
+        <div class="history-head"><h2 id="history-title">Health Records</h2></div>
+        <div class="history-grid">
+          <section class="history-group">
+            <button class="history-toggle" id="vaccines-toggle" type="button" aria-expanded="false" aria-controls="vaccines-list">
+              <span class="toggle-label"><span class="section-icon" aria-hidden="true">✚</span><span>Vaccines <span class="history-count" id="vaccines-count"></span></span></span><span class="chevron" aria-hidden="true">⌄</span>
+            </button>
+            <ul class="history-list" id="vaccines-list" aria-live="polite" hidden></ul>
+          </section>
+          <section class="history-group">
+            <button class="history-toggle" id="screenings-toggle" type="button" aria-expanded="false" aria-controls="screenings-list">
+              <span class="toggle-label"><span class="section-icon" aria-hidden="true">▤</span><span>Screenings <span class="history-count" id="screenings-count"></span></span></span><span class="chevron" aria-hidden="true">⌄</span>
+            </button>
+            <ul class="history-list" id="screenings-list" aria-live="polite" hidden></ul>
+          </section>
+          <section class="history-group vitals-group">
+            <button class="history-toggle" id="vitals-toggle" type="button" aria-expanded="false" aria-controls="vitals-content">
+              <span class="toggle-label"><span class="section-icon" aria-hidden="true">♥</span><span>Vitals &amp; Key Measurements <span class="history-count" id="vitals-count"></span></span></span><span class="chevron" aria-hidden="true">⌄</span>
+            </button>
+            <div class="vitals-content" id="vitals-content" hidden>
+              <ul class="history-list" id="vitals-list" aria-live="polite"></ul>
+              <div id="other-observations" class="observation-groups"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section class="supporting">
+        <details>
+          <summary>Additional Health Information</summary>
+          <h3>Problems</h3><ul id="problems"></ul>
+          <h3>Allergies</h3><ul id="allergies"></ul>
+          <h3>Medications</h3><ul id="medications"></ul>
+        </details>
+      </section>
+      <section class="share" aria-labelledby="share-title">
+        <button class="share-heading share-toggle" id="share-toggle" type="button" aria-expanded="false" aria-controls="share-content">
+          <span class="share-heading-main"><span class="share-icon" aria-hidden="true">♥</span>
+          <span><span class="share-title-text" id="share-title">Health Summary &amp; Sharing</span><span class="share-subtitle">Create and share your encrypted health summary.</span></span></span>
+          <span class="chevron" aria-hidden="true">⌃</span>
+        </button>
+        <div class="share-content" id="share-content" hidden>
+          <p class="share-intro"><span class="share-shield" aria-hidden="true">✓</span> Choose which information to include in your encrypted health summary.</p>
+          <div class="selection-heading"><strong>Include in health link</strong><span id="selection-count" class="muted">6 of 6 selected</span></div>
+          <div class="share-options" role="group" aria-label="Optional health information to include">
+            <div class="share-option mandatory">
+              <span class="lock" aria-hidden="true">🔒</span>
+              <strong>Patient Information</strong>
+              <span class="option-description">Name, date of birth, and demographics</span>
+              <span class="always-included">Always included</span>
+            </div>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="problems" checked><strong>Health Conditions</strong><span class="option-description">Diagnoses and health problems</span></label>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="allergies" checked><strong>Allergies</strong><span class="option-description">Known allergy records</span></label>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="medications" checked><strong>Medications</strong><span class="option-description">Medication history</span></label>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="immunizations" checked><strong>Immunizations</strong><span class="option-description">Vaccination history</span></label>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="vitals" checked><strong>Vital Signs &amp; Measurements</strong><span class="option-description">Height, weight, blood pressure, BMI</span></label>
+            <label class="share-option"><input type="checkbox" class="share-choice" value="labResults" checked><strong>Lab Results</strong><span class="option-description">Cholesterol, blood counts, and other observations</span></label>
+          </div>
+          <div class="share-actions">
+            <div class="selection-tools">
+              <button id="select-all" class="secondary" type="button">✓ Select All</button>
+              <button id="clear-all" class="secondary" type="button">× Clear All</button>
+            </div>
+            <button id="share" class="primary" type="button">▦ Generate Health Link</button>
+          </div>
+          <p class="privacy-note"><span aria-hidden="true">ⓘ</span> Only the selected information will be included in your health link. Patient information is always included.</p>
+          <p id="share-status" class="muted" aria-live="polite"></p>
+          <textarea id="share-link" hidden readonly aria-label="SMART Health Link"></textarea>
+          <div id="qr" aria-label="QR code for the SMART Health Link"></div>
+        </div>
+      </section>
+      <div class="dashboard-footer">
+        <a href="./" id="sign-out" class="sign-out">Sign Out</a>
+      </div>
+    </section>
+    <p id="error" class="error" role="alert" hidden></p>
+  </main>
+  <script>
+    var params = new URLSearchParams(location.search);
+    var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    var summary = null;
+    var historyRecords = [];
+
+    FHIR.oauth2.ready()
+      .then(loadSummary)
+      .then(showSummary)
+      .catch(function (error) { if (cameBackFromAuth) showError(error); });
+
+    document.getElementById("sign-out").addEventListener("click", function (event) {
+      event.preventDefault(); sessionStorage.clear(); location.href = "./";
+    });
+    document.getElementById("share").addEventListener("click", function () {
+      var button = document.getElementById("share");
+      button.disabled = true;
+      createHealthLink(summary, selectedShareOptions()).catch(function (error) {
+        document.getElementById("share-status").textContent = error.message || String(error);
+      }).finally(function() { button.disabled = false; });
+    });
+    bindHistoryToggle("vaccines-toggle", "vaccines-list");
+    bindHistoryToggle("screenings-toggle", "screenings-list");
+    bindHistoryToggle("vitals-toggle", "vitals-content");
+    bindHistoryToggle("action-toggle", "reminders-panel");
+    bindHistoryToggle("share-toggle", "share-content");
+    document.querySelectorAll(".share-choice").forEach(function(input) {
+      input.addEventListener("change", updateSelectionCount);
+    });
+    document.getElementById("select-all").addEventListener("click", function() {
+      document.querySelectorAll(".share-choice").forEach(function(input) { input.checked = true; });
+      updateSelectionCount();
+    });
+    document.getElementById("clear-all").addEventListener("click", function() {
+      document.querySelectorAll(".share-choice").forEach(function(input) { input.checked = false; });
+      updateSelectionCount();
+    });
+    updateSelectionCount();
+
+    function bindHistoryToggle(buttonId, listId) {
+      var button = document.getElementById(buttonId);
+      var list = document.getElementById(listId);
+      button.addEventListener("click", function () {
+        var expanded = button.getAttribute("aria-expanded") === "true";
+        button.setAttribute("aria-expanded", String(!expanded));
+        list.hidden = expanded;
+        var chevron = button.querySelector(".chevron");
+        if (chevron) chevron.textContent = expanded ? "⌄" : "⌃";
+      });
+    }
+
+    function loadSummary(client) {
+      var id = client.patient.id;
+      return Promise.all([
+        client.patient.read(),
+        search(client, "Condition", id),
+        search(client, "AllergyIntolerance", id),
+        search(client, "MedicationRequest", id),
+        search(client, "Immunization", id),
+        search(client, "Observation", id),
+        search(client, "Procedure", id)
+      ]).then(function (rows) {
+        summary = {
+          patient: rows[0], problems: rows[1].resources, allergies: rows[2].resources,
+          medications: rows[3].resources, immunizations: rows[4].resources,
+          results: rows[5].resources, procedures: rows[6].resources,
+          searchErrors: rows.slice(1).filter(function (result) { return result.error; })
+        };
+        return summary;
+      });
+    }
+
+    function search(client, type, patientId) {
+      var query = type + "?patient=" + encodeURIComponent(patientId) + "&_count=100";
+      return client.request(query).then(function (bundle) {
+        var resources = ((bundle && bundle.entry) || []).map(function (entry) { return entry.resource; }).filter(Boolean);
+        console.info("[myVax] " + type + " search succeeded:", resources.length, "resource(s).");
+        return { resources: resources, error: null };
+      }).catch(function (error) {
+        console.error("[myVax] " + type + " search failed:", error);
+        return { resources: [], error: error };
+      });
+    }
+
+    function showSummary(data) {
+      document.getElementById("signed-out").hidden = true;
+      document.getElementById("record").hidden = false;
+      var patient = data.patient;
+      document.getElementById("patient-name").textContent = formatName(patient);
+      document.getElementById("patient-dob").textContent = "DOB: " + (patient.birthDate || "Not recorded");
+      document.getElementById("patient-age").textContent = formatAge(patient.birthDate);
+      document.getElementById("patient-sex").textContent = "Sex: " + (patient.gender || "Not recorded");
+      fillList("problems", data.problems, function (item) { return codeText(item.code); });
+      fillList("allergies", data.allergies, function (item) { return codeText(item.code); });
+      fillList("medications", data.medications, medicationName);
+      renderOtherObservations(data.results);
+      historyRecords = buildHistory(data);
+      renderHistory();
+      renderReminders(data);
+      if (data.searchErrors.length) {
+        var failed = data.searchErrors.map(function (result) {
+          return result.error && result.error.message ? result.error.message : "Request failed";
+        });
+        showError("Some patient information could not be retrieved. Check the browser console for resource-specific FHIR errors. " + failed.join(" | "));
+      }
+    }
+
+    function buildHistory(data) {
+      var records = [];
+      data.immunizations.forEach(function (item) {
+        records.push({
+          type:"vaccines", name:codeText(item.vaccineCode) || "Immunization",
+          date:dateValue(item.occurrenceDateTime || item.occurrenceString || item.date),
+          status:item.status || "Status not recorded"
+        });
+      });
+      data.procedures.forEach(function (item) {
+        if (!isScreeningName(codeText(item.code))) return;
+        records.push({
+          type:"screenings", name:codeText(item.code) || "Screening procedure",
+          date:dateValue(item.performedDateTime || item.performedPeriod && item.performedPeriod.start || item.performedString),
+          status:item.status || "Status not recorded"
+        });
+      });
+      data.results.forEach(function (item) {
+        var name = codeText(item.code) || "Observation";
+        var date = dateValue(item.effectiveDateTime || item.effectivePeriod && item.effectivePeriod.start || item.issued);
+        if (isVitalObservation(item)) {
+          records.push({type:"vitals", name:name, date:date, status:observationResult(item)});
+        } else if (isScreeningName(name)) {
+          records.push({type:"screenings", name:name, date:date, status:observationResult(item)});
+        }
+      });
+      records.sort(function (a,b) { return (b.date || "").localeCompare(a.date || ""); });
+      return records;
+    }
+
+    function isScreeningName(name) {
+      // Keep measurements (vital signs and lipid results) in their clinical
+      // measurement groups. The Screenings history is for preventive screening
+      // procedures/tests such as mammograms, colonoscopies, and cervical screening.
+      return /mammogra|breast screen|colonoscopy|colorectal|cervical|pap test|pap smear|screening/i.test(name || "");
+    }
+
+    function renderHistory() {
+      renderHistoryGroup("vaccines", "vaccines-list", "vaccines-count");
+      renderHistoryGroup("screenings", "screenings-list", "screenings-count");
+      var vitalCount = historyRecords.filter(function(item) { return item.type === "vitals"; }).length;
+      document.getElementById("vitals-count").textContent = "(" + vitalCount + ")";
+    }
+
+    function renderHistoryGroup(type, listId, countId) {
+      var list = document.getElementById(listId);
+      list.textContent = "";
+      var visible = historyRecords.filter(function (item) { return item.type === type; });
+      document.getElementById(countId).textContent = "(" + visible.length + ")";
+      if (!visible.length) {
+        var empty = document.createElement("li");
+        empty.className = "empty";
+        empty.textContent = type === "vaccines" ? "No vaccine records found." :
+          type === "screenings" ? "No screening records found." : "No vital sign measurements found.";
+        list.appendChild(empty);
+        return;
+      }
+      visible.forEach(function (item) {
+        var li = document.createElement("li"); li.className = "history-item";
+        var left = document.createElement("div");
+        var title = document.createElement("div"); title.className = "record-title"; title.textContent = item.name;
+        var tag = document.createElement("span"); tag.className = "tag";
+        tag.textContent = type === "vaccines" ? "Vaccine" : type === "screenings" ? "Screening" : "Vital Sign";
+        title.appendChild(tag);
+        var detail = document.createElement("div"); detail.className = "record-detail"; detail.textContent = item.status;
+        left.appendChild(title); left.appendChild(detail);
+        var date = document.createElement("time"); date.className = "record-date"; date.textContent = item.date ? formatDate(item.date) : "Date not recorded";
+        li.appendChild(left); li.appendChild(date); list.appendChild(li);
+      });
+    }
+
+    function renderReminders(data) {
+      var list = document.getElementById("reminders"); list.textContent = "";
+      var today = new Date(); today.setHours(0,0,0,0);
+      var tdap = data.immunizations.filter(function (item) { return /tdap|tetanus.*diphtheria.*pertussis|tetanus.*pertussis/i.test(codeText(item.vaccineCode)); })
+        .map(function (item) { return dateValue(item.occurrenceDateTime || item.occurrenceString || item.date); })
+        .filter(Boolean).sort().pop();
+      if (!tdap) addReminder(list, "Tdap booster — No Tdap date found; review vaccination history.", "review");
+      else {
+        var tdapDate = new Date(tdap + "T00:00:00");
+        var due = new Date(tdapDate); due.setFullYear(due.getFullYear()+10);
+        if (due <= today) addReminder(list, "Tdap booster — More than 10 years since the recorded dose (" + formatDate(tdap) + "). Review whether a booster is due.", "overdue");
+        else if ((due-today)/86400000 <= 365) addReminder(list, "Tdap booster — Review upcoming 10-year interval (" + formatDate(tdap) + ").", "upcoming");
+      }
+      var bp = data.results.filter(function (item) { return /blood pressure|systolic|diastolic/i.test(codeText(item.code)); })
+        .map(function (item) { return dateValue(item.effectiveDateTime || item.effectivePeriod && item.effectivePeriod.start || item.issued); })
+        .filter(Boolean).sort().pop();
+      if (!bp || olderThanYears(bp,1,today)) addReminder(list, "Blood pressure check — No blood pressure observation in the past year; review whether screening is due.", "overdue");
+      var lipids = data.results.filter(function (item) { return /cholesterol|lipid|hdl|ldl/i.test(codeText(item.code)); })
+        .map(function (item) { return dateValue(item.effectiveDateTime || item.effectivePeriod && item.effectivePeriod.start || item.issued); })
+        .filter(Boolean).sort().pop();
+      if (!lipids || olderThanYears(lipids,1,today)) addReminder(list, "Cholesterol screening — No matching observation in the past year; review whether screening is due.", "overdue");
+      if (!list.children.length) {
+        var li = document.createElement("li"); li.className = "clear";
+        li.textContent = "No reminders identified by the basic Version 1 rules. This is not confirmation that all preventive care is up to date.";
+        list.appendChild(li);
+      }
+      document.getElementById("reminder-count").textContent =
+        list.children.length + (list.children.length === 1 ? " reminder" : " reminders");
+    }
+
+    function addReminder(list, text, kind) {
+      var li = document.createElement("li"); li.textContent = text;
+      if (kind === "review") li.textContent = "Review needed — " + text;
+      list.appendChild(li);
+    }
+    function olderThanYears(value, years, today) {
+      var d = new Date(value + "T00:00:00"); d.setFullYear(d.getFullYear()+years); return d <= today;
+    }
+    function dateValue(value) {
+      if (!value) return "";
+      if (typeof value === "string") return value.slice(0,10);
+      return "";
+    }
+    function formatDate(value) {
+      var d = new Date(value + "T00:00:00");
+      return isNaN(d.getTime()) ? value : d.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"});
+    }
+    function formatQuantity(quantity) {
+      if (!quantity || quantity.value == null) return "";
+      var numericValue = Number(quantity.value);
+      var displayValue = Number.isFinite(numericValue)
+        ? numericValue.toFixed(2).replace(/\.?0+$/, "")
+        : String(quantity.value);
+      return displayValue + (quantity.unit ? " " + quantity.unit : "");
+    }
+
+    function componentHasCode(component, code, displayPattern) {
+      var codings = component.code && component.code.coding || [];
+      return codings.some(function(coding) {
+        return coding.system === "http://loinc.org" && coding.code === code;
+      }) || displayPattern.test(codeText(component.code) || "");
+    }
+
+    function formatBloodPressureQuantity(quantity) {
+      if (!quantity || quantity.value == null) return "";
+      var numericValue = Number(quantity.value);
+      var displayValue = Number.isFinite(numericValue)
+        ? String(Math.round(numericValue))
+        : String(quantity.value);
+      return displayValue + (quantity.unit ? " " + quantity.unit : "");
+    }
+
+    function bloodPressureResult(item) {
+      var components = item.component || [];
+      var systolic = components.filter(function(component) {
+        return componentHasCode(component, "8480-6", /systolic/i);
+      })[0];
+      var diastolic = components.filter(function(component) {
+        return componentHasCode(component, "8462-4", /diastolic/i);
+      })[0];
+      var systolicValue = systolic && formatBloodPressureQuantity(systolic.valueQuantity);
+      var diastolicValue = diastolic && formatBloodPressureQuantity(diastolic.valueQuantity);
+      if (systolicValue && diastolicValue) {
+        var systolicUnit = systolic.valueQuantity.unit || "mmHg";
+        var diastolicUnit = diastolic.valueQuantity.unit || systolicUnit;
+        return systolicValue.replace(/\s+[^ \s]+$/, "") + "/" +
+          diastolicValue.replace(/\s+[^ \s]+$/, "") + " " + (systolicUnit || diastolicUnit);
+      }
+      if (systolicValue) return "Systolic " + systolicValue;
+      if (diastolicValue) return "Diastolic " + diastolicValue;
+      return formatQuantity(item.valueQuantity) || item.valueString ||
+        (item.valueCodeableConcept && codeText(item.valueCodeableConcept)) || "Result not recorded";
+    }
+
+    function observationResult(item) {
+      if (/blood pressure/i.test(observationWords(item)) || hasLoinc(item, ["85354-9"])) {
+        return bloodPressureResult(item);
+      }
+      return formatQuantity(item.valueQuantity) || item.valueString ||
+        (item.valueCodeableConcept && codeText(item.valueCodeableConcept)) || "Result not recorded";
+    }
+
+
+    function renderOtherObservations(observations) {
+      var host = document.getElementById("other-observations");
+      host.textContent = "";
+      // All observations are grouped here; preventive screening tests remain
+      // in the separate Screenings history section.
+      var unique = [];
+      var seen = Object.create(null);
+      observations.filter(function(item) {
+        return !isScreeningName(codeText(item.code));
+      }).forEach(function(item) {
+        var key = observationKey(item) + "|" + observationDate(item) + "|" + observationResult(item);
+        if (!seen[key]) { seen[key] = true; unique.push(item); }
+      });
+
+      var groups = [
+        {title:"Vital Signs", test:isVitalObservation},
+        {title:"Cholesterol & Lipids", test:isLipidObservation},
+        {title:"Blood Counts", test:isBloodCountObservation},
+        {title:"Lifestyle", test:isLifestyleObservation},
+        {title:"Other Health Indicators", test:function(){return true;}}
+      ];
+      var assignedTypes = Object.create(null);
+      groups.forEach(function(group) {
+        var byType = Object.create(null);
+        unique.forEach(function(item) {
+          var key = observationKey(item);
+          if (!assignedTypes[key] && group.test(item)) {
+            assignedTypes[key] = true;
+            if (!byType[key]) byType[key] = [];
+            byType[key].push(item);
+          } else if (assignedTypes[key] && byType[key]) {
+            byType[key].push(item);
+          }
+        });
+        var keys = Object.keys(byType);
+        if (!keys.length) return;
+        var section = document.createElement("details");
+        section.className = "observation-group";
+        var heading = document.createElement("summary");
+        heading.appendChild(document.createTextNode(group.title));
+        var count = document.createElement("span");
+        count.className = "observation-count";
+        count.textContent = keys.length + (keys.length === 1 ? " measurement type" : " measurement types");
+        heading.appendChild(count);
+        section.appendChild(heading);
+        var content = document.createElement("div");
+        content.className = "observation-items";
+        keys.forEach(function(key) {
+          var records = byType[key].sort(function(a,b) {
+            return observationDate(b).localeCompare(observationDate(a));
+          });
+          var latest = records[0];
+          var row = document.createElement("div");
+          row.className = "observation-item";
+          var main = document.createElement("div");
+          main.className = "observation-main";
+          var name = document.createElement("span");
+          name.className = "observation-name";
+          name.textContent = codeText(latest.code) || "Observation";
+          var value = document.createElement("span");
+          value.className = "observation-value";
+          value.textContent = observationResult(latest);
+          main.appendChild(name);
+          main.appendChild(value);
+          row.appendChild(main);
+          var date = document.createElement("div");
+          date.className = "observation-date";
+          date.textContent = observationDate(latest) ? "Latest: " + formatDate(observationDate(latest)) : "Latest date not recorded";
+          row.appendChild(date);
+          if (records.length > 1) {
+            var history = document.createElement("details");
+            history.className = "observation-history";
+            var historyTitle = document.createElement("summary");
+            historyTitle.textContent = "View " + records.length + " measurements";
+            history.appendChild(historyTitle);
+            var list = document.createElement("ul");
+            records.forEach(function(item) {
+              var li = document.createElement("li");
+              li.textContent = (observationDate(item) ? formatDate(observationDate(item)) : "Date not recorded") + " — " + observationResult(item);
+              list.appendChild(li);
+            });
+            history.appendChild(list);
+            row.appendChild(history);
+          }
+          content.appendChild(row);
+        });
+        section.appendChild(content);
+        host.appendChild(section);
+      });
+      var note = document.createElement("p");
+      note.className = "observation-note";
+      note.textContent = host.children.length
+        ? "Observations are grouped by category and measurement type. Exact duplicate entries are combined, while results from different dates are kept in the measurement history."
+        : "No observation records were found for these categories.";
+      host.appendChild(note);
+    }
+
+    function observationDate(item) {
+      return dateValue(item.effectiveDateTime || (item.effectivePeriod && item.effectivePeriod.start) || item.issued || (item.meta && item.meta.lastUpdated));
+    }
+    function observationKey(item) {
+      var codings = item.code && item.code.coding || [];
+      var loinc = codings.filter(function(coding){return coding.system === "http://loinc.org";})[0];
+      return loinc ? "loinc:" + loinc.code : (codeText(item.code) || "other").toLowerCase();
+    }
+    function observationWords(item) {
+      return ((codeText(item.code) || "") + " " + (item.code && item.code.coding || []).map(function(coding){return coding.code || "";}).join(" ")).toLowerCase();
+    }
+    function hasLoinc(item, codes) {
+      return (item.code && item.code.coding || []).some(function(coding) {
+        return coding.system === "http://loinc.org" && codes.indexOf(coding.code) !== -1;
+      });
+    }
+    function isVitalObservation(item) {
+      return hasLoinc(item, ["39156-5","8302-2","29463-7","85354-9","8480-6","8462-4","8310-5","8867-4","9279-1","59408-5"]) ||
+        /blood pressure|systolic|diastolic|body height|height|body weight|weight|body mass index|bmi|temperature|heart rate|pulse|respiratory rate|oxygen saturation/.test(observationWords(item));
+    }
+    function isLipidObservation(item) {
+      return hasLoinc(item, ["2093-3","2085-9","13457-7","2571-8"]) ||
+        /cholesterol|lipid|hdl|ldl|triglyceride/.test(observationWords(item));
+    }
+    function isBloodCountObservation(item) {
+      return hasLoinc(item, ["718-7","4544-3","777-3","6690-2","789-8","787-2","785-6","786-4","788-0"]) ||
+        /hemoglobin|haemoglobin|hematocrit|haematocrit|platelet|leukocyte|white blood cell|erythrocyte|red blood cell|mcv|mchc|mch|rdw|neutrophil|lymphocyte|monocyte|eosinophil|basophil/.test(observationWords(item));
+    }
+    function isLifestyleObservation(item) {
+      return hasLoinc(item, ["72166-2"]) ||
+        /tobacco|smoking|alcohol|physical activity|exercise/.test(observationWords(item));
+    }
+
+    function fillList(id, items, label) {
+      var list = document.getElementById(id); list.textContent = "";
+      if (!items.length) { var empty = document.createElement("li"); empty.textContent = "None recorded"; list.appendChild(empty); return; }
+      items.forEach(function (item) { var li = document.createElement("li"); li.textContent = label(item) || "Unnamed"; list.appendChild(li); });
+    }
+
+    function selectedShareOptions() {
+      var selected = {};
+      document.querySelectorAll(".share-choice").forEach(function(input) {
+        selected[input.value] = input.checked;
+      });
+      return selected;
+    }
+    function updateSelectionCount() {
+      var count = document.querySelectorAll(".share-choice:checked").length;
+      document.getElementById("selection-count").textContent = count + " of 6 selected";
+    }
+
+    // SMART Health Link: patient identity is always included; optional resource
+    // categories are filtered before building and encrypting the IPS document.
+    async function createHealthLink(data, options) {
+      var status = document.getElementById("share-status");
+      status.textContent = "Encrypting the summary…";
+      var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+      var bundle = ipsBundle(data, options || selectedShareOptions());
+      var keyBytes = crypto.getRandomValues(new Uint8Array(32));
+      var key = base64url(keyBytes);
+      var token = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(bundle)))
+        .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" }).encrypt(keyBytes);
+      status.textContent = "Hosting the encrypted file…";
+      var created = await fetch("https://api.vaxx.link/api/shl", { method:"POST", headers:{"content-type":"application/json"}, body:"{}" });
+      if (!created.ok) throw new Error("Could not create a health link (" + created.status + ").");
+      var shl = await created.json();
+      var uploaded = await fetch("https://api.vaxx.link/api/shl/" + encodeURIComponent(shl.id) + "/file", {
+        method:"POST", headers:{"content-type":"application/fhir+json",authorization:"Bearer " + shl.managementToken}, body:token
+      });
+      if (!uploaded.ok) throw new Error("Could not host the encrypted summary (" + uploaded.status + ").");
+      var payload = { url:"https://api.vaxx.link/api/shl/" + shl.id, key:key, label:"International Patient Summary" };
+      var shlink = "shlink:/" + base64url(JSON.stringify(payload));
+      var viewer = "https://viewer.tcpdev.org/shlink.html#" + shlink;
+      var box = document.getElementById("share-link"); box.hidden = false; box.value = viewer;
+      await drawQr(viewer); status.textContent = "Scan this code, or copy the link.";
+    }
+    function drawQr(text) {
+      var holder = document.getElementById("qr"); holder.style.display = "block"; holder.textContent = "";
+      new QRCode(holder,{text:text,width:240,height:240,correctLevel:QRCode.CorrectLevel.L});
+    }
+    function ipsBundle(data, options) {
+      options = options || {};
+      var patient=data.patient, entries=[entry(patient)];
+      var problems=options.problems === false ? [] : data.problems.map(entry);
+      var allergies=options.allergies === false ? [] : data.allergies.map(entry);
+      var medications=options.medications === false ? [] : data.medications.map(entry);
+      var immunizations=options.immunizations === false ? [] : data.immunizations.map(entry);
+      var selectedResults=data.results.filter(function(item) {
+        return isVitalObservation(item) ? options.vitals !== false : options.labResults !== false;
+      });
+      var results=selectedResults.map(entry);
+      entries=entries.concat(problems,allergies,medications,immunizations,results);
+      var composition={
+        resourceType:"Composition",status:"final",type:loinc("60591-5","Patient summary Document"),
+        subject:{reference:"urn:uuid:"+patient.id},date:new Date().toISOString(),title:"International Patient Summary",
+        author:[{display:"SMART Patient App"}],
+        section:[
+          section("Problems","11450-4",problems),section("Allergies and intolerances","48765-2",allergies),
+          section("Medications","10160-0",medications),section("Immunizations","11369-6",immunizations),
+          section("Results","30954-2",results)
+        ]
+      };
+      entries.unshift(entry(composition));
+      return {resourceType:"Bundle",type:"document",timestamp:new Date().toISOString(),entry:entries};
+    }
+    function entry(resource) { if (!resource.id) resource.id=crypto.randomUUID(); return {fullUrl:"urn:uuid:"+resource.id,resource:resource}; }
+    function section(title,code,entries) {
+      var s={title:title,code:loinc(code,title)};
+      if (entries.length) s.entry=entries.map(function(item){return {reference:item.fullUrl};});
+      else s.emptyReason={text:"No information available"};
+      return s;
+    }
+    function loinc(code,display) { return {coding:[{system:"http://loinc.org",code:code,display:display}]}; }
+    function codeText(codeable) {
+      if (!codeable) return "";
+      if (codeable.text) return codeable.text;
+      var coding=(codeable.coding||[])[0];
+      return (coding&&(coding.display||coding.code))||"";
+    }
+    function medicationName(resource) {
+      return codeText(resource.medicationCodeableConcept)||(resource.medicationReference&&resource.medicationReference.display)||"Medication";
+    }
+    function resultLine(resource) {
+      var name=codeText(resource.code)||"Result", quantity=resource.valueQuantity;
+      if (quantity&&quantity.value!=null) return name+": "+quantity.value+(quantity.unit?" "+quantity.unit:"");
+      if (resource.valueString) return name+": "+resource.valueString;
+      return name;
+    }
+    function formatName(patient) {
+      var names=Array.isArray(patient.name)?patient.name:[];
+      var name=names.filter(function(item){return item.use==="official";})[0]||names[0];
+      if (!name) return "Name not recorded";
+      if (name.text) return name.text;
+      var given=Array.isArray(name.given)?name.given.join(" "):"";
+      return (given+" "+(name.family||"")).trim()||"Name not recorded";
+    }
+    function formatAge(birthDate) {
+      if (!birthDate) return "Age not recorded";
+      var parts=birthDate.split("-"), year=Number(parts[0]), month=Number(parts[1]||1)-1, day=Number(parts[2]||1);
+      var today=new Date(), age=today.getFullYear()-year;
+      if (today.getMonth()<month||(today.getMonth()===month&&today.getDate()<day)) age--;
+      return "Age: "+age;
+    }
+    function base64url(value) {
+      var bytes=typeof value==="string"?new TextEncoder().encode(value):value, binary="";
+      bytes.forEach(function(byte){binary+=String.fromCharCode(byte);});
+      return btoa(binary).replace(/=+$/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+    }
+    function showError(error) {
+      var node=document.getElementById("error"); node.hidden=false;
+      node.textContent=(error&&error.message)||String(error);
+    }
+  </script>
+</body>
+</html>
